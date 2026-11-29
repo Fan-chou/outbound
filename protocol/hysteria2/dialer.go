@@ -28,6 +28,7 @@ type Dialer struct {
 
 type Feature1 struct {
 	BandwidthConfig         client.BandwidthConfig
+	CongestionControl       string
 	UDPHopInterval          time.Duration
 	ObfsPassword            string
 	InitStreamReceiveWindow uint64
@@ -92,6 +93,7 @@ func buildClientConfig(nextDialer netproxy.Dialer, header protocol.Header) (*cli
 			return nil, protocol.Metadata{}, fmt.Errorf("hysteria2: unexpected Feature1 type %T, want *Feature1", feature)
 		}
 		config.BandwidthConfig = typed.BandwidthConfig
+		config.CongestionControl = typed.CongestionControl
 		config.UDPHopInterval = typed.UDPHopInterval
 		config.ObfsPassword = typed.ObfsPassword
 		config.QUICConfig.InitialStreamReceiveWindow = typed.InitStreamReceiveWindow

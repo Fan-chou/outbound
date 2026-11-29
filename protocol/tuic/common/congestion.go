@@ -1,7 +1,7 @@
 package common
 
 import (
-	"github.com/daeuniverse/outbound/protocol/tuic/congestion"
+	pkgcongestion "github.com/daeuniverse/outbound/pkg/congestion"
 	"github.com/olicesx/quic-go"
 )
 
@@ -38,14 +38,5 @@ func CWNDFromFeature(v interface{}) uint64 {
 // per second (community convention shared with sing-box and the tuic brutal
 // forks); when it is zero the connection falls back to BBR.
 func SetCongestionController(quicConn quic.Connection, cc string, cwnd uint64) {
-	switch cc {
-	case "brutal":
-		if cwnd == 0 {
-			congestion.UseBBR(quicConn)
-			return
-		}
-		congestion.UseBrutal(quicConn, cwnd)
-	default:
-		congestion.UseBBR(quicConn)
-	}
+	pkgcongestion.SetCongestionController(quicConn, cc, cwnd)
 }

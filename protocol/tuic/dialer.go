@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/daeuniverse/outbound/netproxy"
+	pkgcongestion "github.com/daeuniverse/outbound/pkg/congestion"
 	"github.com/daeuniverse/outbound/protocol"
 	"github.com/daeuniverse/outbound/protocol/tuic/common"
 	"github.com/google/uuid"
@@ -66,6 +67,7 @@ func NewDialer(nextDialer netproxy.Dialer, header protocol.Header) (netproxy.Dia
 						EnableDatagrams:                true,
 						HandshakeIdleTimeout:           8 * time.Second,
 						CapabilityCallback:             capabilityCallback,
+						CongestionControlFactory:       pkgcongestion.NewFactory(header.Feature1.(string), cwnd),
 					},
 					Uuid:                  id,
 					Password:              header.Password,

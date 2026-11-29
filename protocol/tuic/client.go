@@ -105,7 +105,9 @@ func (t *clientImpl) getQuicConnLocked(ctx context.Context, dialer netproxy.Dial
 		return nil, err
 	}
 
-	common.SetCongestionController(quicConn, t.CongestionController, t.CWND)
+	if t.QuicConfig == nil || t.QuicConfig.CongestionControlFactory == nil {
+		common.SetCongestionController(quicConn, t.CongestionController, t.CWND)
+	}
 
 	if err = t.sendAuthentication(quicConn); err != nil {
 		_ = quicConn.CloseWithError(ProtocolError, err.Error())

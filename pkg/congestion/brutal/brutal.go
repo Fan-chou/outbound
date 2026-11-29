@@ -6,16 +6,15 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/daeuniverse/outbound/protocol/tuic/congestion/common"
-
+	"github.com/daeuniverse/outbound/pkg/congestion/pacer"
 	"github.com/olicesx/quic-go/congestion"
 )
 
 const (
-	pktInfoSlotCount           = 5 // slot index is based on seconds, so this is basically how many seconds we sample
+	pktInfoSlotCount           = 5
 	minSampleCount             = 50
 	minAckRate                 = 0.8
-	congestionWindowMultiplier = 3 // 2→3: larger cwnd headroom so game heartbeats survive ackRate drops without hitting SendAck
+	congestionWindowMultiplier = 3
 
 	debugEnv           = "HYSTERIA_BRUTAL_DEBUG"
 	debugPrintInterval = 2
@@ -27,7 +26,7 @@ type BrutalSender struct {
 	rttStats        congestion.RTTStatsProvider
 	bps             congestion.ByteCount
 	maxDatagramSize congestion.ByteCount
-	pacer           *common.Pacer
+	pacer           *pacer.Pacer
 
 	pktInfoSlots [pktInfoSlotCount]pktInfo
 	ackRate      float64
@@ -50,7 +49,7 @@ func NewBrutalSender(bps uint64) *BrutalSender {
 		ackRate:         1,
 		debug:           debug,
 	}
-	bs.pacer = common.NewPacer(func() congestion.ByteCount {
+	bs.pacer = pacer.NewPacer(bs.maxDatagramSize, func() congestion.ByteCount {
 		return congestion.ByteCount(float64(bs.bps) / bs.ackRate)
 	})
 	return bs
@@ -60,7 +59,7 @@ func (b *BrutalSender) SetRTTStatsProvider(rttStats congestion.RTTStatsProvider)
 	b.rttStats = rttStats
 }
 
-func (b *BrutalSender) TimeUntilSend(bytesInFlight congestion.ByteCount) time.Time {
+func (b *BrutalSender) TimeUntilSend(_ congestion.ByteCount) time.Time {
 	return b.pacer.TimeUntilSend()
 }
 
@@ -84,32 +83,24 @@ func (b *BrutalSender) GetCongestionWindow() congestion.ByteCount {
 	return cwnd
 }
 
-func (b *BrutalSender) OnPacketSent(sentTime time.Time, bytesInFlight congestion.ByteCount,
-	packetNumber congestion.PacketNumber, bytes congestion.ByteCount, isRetransmittable bool,
+func (b *BrutalSender) OnPacketSent(sentTime time.Time, _ congestion.ByteCount,
+	_ congestion.PacketNumber, bytes congestion.ByteCount, _ bool,
 ) {
 	b.pacer.SentPacket(sentTime, bytes)
 }
 
-func (b *BrutalSender) OnPacketAcked(number congestion.PacketNumber, ackedBytes congestion.ByteCount,
-	priorInFlight congestion.ByteCount, eventTime time.Time,
-) {
-	// Stub
+func (b *BrutalSender) OnPacketAcked(_ congestion.PacketNumber, _, _ congestion.ByteCount, _ time.Time) {
 }
 
-func (b *BrutalSender) OnCongestionEvent(number congestion.PacketNumber, lostBytes congestion.ByteCount,
-	priorInFlight congestion.ByteCount,
-) {
-	// Stub
-}
+func (b *BrutalSender) OnCongestionEvent(_ congestion.PacketNumber, _, _ congestion.ByteCount) {}
 
-func (b *BrutalSender) OnCongestionEventEx(priorInFlight congestion.ByteCount, eventTime time.Time, ackedPackets []congestion.AckedPacketInfo, lostPackets []congestion.LostPacketInfo) {
+func (b *BrutalSender) OnCongestionEventEx(_ congestion.ByteCount, eventTime time.Time, ackedPackets []congestion.AckedPacketInfo, lostPackets []congestion.LostPacketInfo) {
 	currentTimestamp := eventTime.Unix()
 	slot := currentTimestamp % pktInfoSlotCount
 	if b.pktInfoSlots[slot].Timestamp == currentTimestamp {
 		b.pktInfoSlots[slot].LossCount += uint64(len(lostPackets))
 		b.pktInfoSlots[slot].AckCount += uint64(len(ackedPackets))
 	} else {
-		// uninitialized slot or too old, reset
 		b.pktInfoSlots[slot].Timestamp = currentTimestamp
 		b.pktInfoSlots[slot].AckCount = uint64(len(ackedPackets))
 		b.pktInfoSlots[slot].LossCount = uint64(len(lostPackets))
@@ -162,24 +153,11 @@ func (b *BrutalSender) updateAckRate(currentTimestamp int64) {
 	}
 }
 
-func (b *BrutalSender) InSlowStart() bool {
-	return false
-}
-
-func (b *BrutalSender) InRecovery() bool {
-	return false
-}
-
-func (b *BrutalSender) MaybeExitSlowStart() {}
-
-func (b *BrutalSender) OnRetransmissionTimeout(packetsRetransmitted bool) {}
-
-func (b *BrutalSender) canPrintAckRate(currentTimestamp int64) bool {
-	return b.debug && currentTimestamp-b.lastAckPrintTimestamp >= debugPrintInterval
-}
-
+func (b *BrutalSender) InSlowStart() bool                 { return false }
+func (b *BrutalSender) InRecovery() bool                  { return false }
+func (b *BrutalSender) MaybeExitSlowStart()               {}
+func (b *BrutalSender) OnRetransmissionTimeout(_ bool)    {}
+func (b *BrutalSender) canPrintAckRate(ts int64) bool     { return b.debug && ts-b.lastAckPrintTimestamp >= debugPrintInterval }
 func (b *BrutalSender) debugPrint(format string, a ...any) {
-	fmt.Printf("[BrutalSender] [%s] %s\n",
-		time.Now().Format("15:04:05"),
-		fmt.Sprintf(format, a...))
+	fmt.Printf("[BrutalSender] [%s] %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, a...))
 }

@@ -296,3 +296,23 @@ func TestParseHysteria2URLQUICWindowAndMTUParams(t *testing.T) {
 		}
 	})
 }
+
+func TestParseHysteria2URLCongestionControl(t *testing.T) {
+	for _, cc := range []string{"bbr", "bbr3"} {
+		link := "hysteria2://user:pass@example.com:443?congestion_control=" + cc
+		conf, err := ParseHysteria2URL(link)
+		if err != nil {
+			t.Fatalf("ParseHysteria2URL(%q) error = %v", link, err)
+		}
+		if conf.CongestionControl != cc {
+			t.Fatalf("CongestionControl = %q, want %q", conf.CongestionControl, cc)
+		}
+		roundTrip, err := ParseHysteria2URL(conf.ExportToURL())
+		if err != nil {
+			t.Fatalf("round-trip ParseHysteria2URL() error = %v", err)
+		}
+		if roundTrip.CongestionControl != cc {
+			t.Fatalf("round-trip CongestionControl = %q, want %q", roundTrip.CongestionControl, cc)
+		}
+	}
+}

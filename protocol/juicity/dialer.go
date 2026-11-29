@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/daeuniverse/outbound/netproxy"
+	pkgcongestion "github.com/daeuniverse/outbound/pkg/congestion"
 	"github.com/daeuniverse/outbound/protocol"
 	"github.com/daeuniverse/outbound/protocol/shadowsocks"
 	"github.com/daeuniverse/outbound/protocol/trojanc"
@@ -62,6 +63,7 @@ func NewDialer(nextDialer netproxy.Dialer, header protocol.Header) (netproxy.Dia
 						DisablePathMTUDiscovery:        false,
 						EnableDatagrams:                false,
 						CapabilityCallback:             capabilityCallback,
+						CongestionControlFactory:       pkgcongestion.NewFactory(header.Feature1.(string), common.CWNDFromFeature(header.Feature2)),
 					},
 					Uuid:                 id,
 					Password:             header.Password,

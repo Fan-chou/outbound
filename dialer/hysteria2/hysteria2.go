@@ -37,6 +37,7 @@ type Hysteria2 struct {
 	ECHConfigList           []byte
 	MaxTx                   uint64
 	MaxRx                   uint64
+	CongestionControl       string
 	ObfsPassword            string
 	InitStreamReceiveWindow uint64
 	MaxStreamReceiveWindow  uint64
@@ -81,6 +82,7 @@ func (s *Hysteria2) Dialer(option *dialer.ExtraOption, nextDialer netproxy.Diale
 	}
 
 	feature1 := &hysteria2.Feature1{
+		CongestionControl:       s.CongestionControl,
 		UDPHopInterval:          option.UDPHopInterval,
 		ObfsPassword:            s.ObfsPassword,
 		InitStreamReceiveWindow: s.InitStreamReceiveWindow,
@@ -265,6 +267,7 @@ func ParseHysteria2URL(link string) (*Hysteria2, error) {
 		ECHConfigList:           echConfigList,
 		MaxTx:                   maxTx,
 		MaxRx:                   maxRx,
+		CongestionControl:       q.Get("congestion_control"),
 		ObfsPassword:            obfsPassword,
 		InitStreamReceiveWindow: initStreamReceiveWindow,
 		MaxStreamReceiveWindow:  maxStreamReceiveWindow,
@@ -344,6 +347,9 @@ func (s *Hysteria2) ExportToURL() string {
 	}
 	if s.DisablePathMTUDiscovery {
 		q.Set("disable_mtu_discovery", "1")
+	}
+	if s.CongestionControl != "" {
+		q.Set("congestion_control", s.CongestionControl)
 	}
 	t.RawQuery = q.Encode()
 	return t.String()

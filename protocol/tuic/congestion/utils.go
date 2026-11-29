@@ -1,18 +1,19 @@
 package congestion
 
 import (
-	"github.com/daeuniverse/outbound/protocol/tuic/congestion/bbr"
-	"github.com/daeuniverse/outbound/protocol/tuic/congestion/brutal"
+	pkgcongestion "github.com/daeuniverse/outbound/pkg/congestion"
+	"github.com/daeuniverse/outbound/pkg/congestion/bbr3"
 	"github.com/olicesx/quic-go"
 )
 
 func UseBBR(conn quic.Connection) {
-	conn.SetCongestionControl(bbr.NewBbrSender(
-		bbr.DefaultClock{},
-		bbr.GetInitialPacketSize(conn.RemoteAddr()),
-	))
+	pkgcongestion.UseBBR(conn)
+}
+
+func UseBBR3(conn quic.Connection, opts ...bbr3.Options) {
+	pkgcongestion.UseBBR3(conn, opts...)
 }
 
 func UseBrutal(conn quic.Connection, tx uint64) {
-	conn.SetCongestionControl(brutal.NewBrutalSender(tx))
+	pkgcongestion.UseBrutal(conn, tx)
 }

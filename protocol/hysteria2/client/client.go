@@ -14,11 +14,11 @@ import (
 
 	outbounderrors "github.com/daeuniverse/outbound/common/errors"
 	"github.com/daeuniverse/outbound/netproxy"
+	pkgcongestion "github.com/daeuniverse/outbound/pkg/congestion"
 	coreErrs "github.com/daeuniverse/outbound/protocol/hysteria2/errors"
 	"github.com/daeuniverse/outbound/protocol/hysteria2/internal/protocol"
 	"github.com/daeuniverse/outbound/protocol/hysteria2/internal/utils"
 	"github.com/daeuniverse/outbound/protocol/hysteria2/obfs"
-	"github.com/daeuniverse/outbound/protocol/tuic/congestion"
 
 	"github.com/olicesx/quic-go"
 	"github.com/olicesx/quic-go/http3"
@@ -191,8 +191,8 @@ func (c *clientImpl) dialTransport(ctx context.Context) (net.PacketConn, quic.Co
 	var actualTx uint64
 	if authResp.RxAuto {
 		// Server asks client to use bandwidth detection,
-		// ignore local bandwidth config and use BBR
-		congestion.UseBBR(conn)
+		// ignore local bandwidth config and use BBR/BBRv3.
+		pkgcongestion.SetCongestionController(conn, c.config.CongestionControl, 0)
 	} else {
 		// actualTx = min(serverRx, clientTx)
 		actualTx = authResp.Rx
@@ -201,10 +201,10 @@ func (c *clientImpl) dialTransport(ctx context.Context) (net.PacketConn, quic.Co
 			actualTx = c.config.BandwidthConfig.MaxTx
 		}
 		if actualTx > 0 {
-			congestion.UseBrutal(conn, actualTx)
+			pkgcongestion.UseBrutal(conn, actualTx)
 		} else {
-			// We don't know our own bandwidth either, use BBR
-			congestion.UseBBR(conn)
+			// We don't know our own bandwidth either, use BBR/BBRv3.
+			pkgcongestion.SetCongestionController(conn, c.config.CongestionControl, 0)
 		}
 	}
 	var udpSM *udpSessionManager

@@ -123,7 +123,9 @@ func (t *clientImpl) getQuicConn(ctx context.Context, dialer netproxy.Dialer, di
 		return nil, err
 	}
 
-	common.SetCongestionController(quicConn, t.CongestionController, t.CWND)
+	if t.QuicConfig == nil || t.QuicConfig.CongestionControlFactory == nil {
+		common.SetCongestionController(quicConn, t.CongestionController, t.CWND)
+	}
 
 	uniStream, err := quicConn.OpenUniStreamSync(ctx)
 	if err != nil {

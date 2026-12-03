@@ -20,7 +20,7 @@ import (
 
 const (
 	sessionReadBufferSize     = 4 << 10
-	maxIdleSessions           = 6
+	maxIdleSessions           = 32
 	idleSessionTimeout        = 30 * time.Second
 	idleSessionCheckInterval  = 1 * time.Second
 	idleSessionProbeThreshold = 3 * time.Second

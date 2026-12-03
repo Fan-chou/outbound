@@ -17,7 +17,7 @@ func (c *writeCountConn) Write(p []byte) (int, error) {
 	return c.Conn.Write(p)
 }
 
-func TestIdlePoolLIFOAndCapacitySix(t *testing.T) {
+func TestIdlePoolLIFOAndCapacity(t *testing.T) {
 	d := &Dialer{
 		idleSessions: make(map[uint64]*session),
 		sessions:     make(map[uint64]*session),
@@ -32,7 +32,7 @@ func TestIdlePoolLIFOAndCapacitySix(t *testing.T) {
 	}()
 
 	now := time.Now()
-	for i := uint64(1); i <= 7; i++ {
+	for i := uint64(1); i <= uint64(maxIdleSessions+1); i++ {
 		c1, c2 := net.Pipe()
 		conns = append(conns, c1, c2)
 		s := newSession(c1, i)
@@ -49,7 +49,7 @@ func TestIdlePoolLIFOAndCapacitySix(t *testing.T) {
 		}
 	}
 
-	// LIFO: popping should return seq=6 first, then 5, 4, 3, 2, 1.
+	// LIFO: popping should return sessions in reverse insertion order.
 	for want := uint64(maxIdleSessions); want >= 1; want-- {
 		got, err := d.popIdleSessionForReuse()
 		if err != nil {

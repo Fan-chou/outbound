@@ -22,7 +22,6 @@ import (
 	"github.com/daeuniverse/outbound/transport/meek"
 	"github.com/daeuniverse/outbound/transport/tls"
 	"github.com/daeuniverse/outbound/transport/ws"
-	jsoniter "github.com/json-iterator/go"
 )
 
 func init() {
@@ -57,9 +56,10 @@ func (s *V2Ray) UnmarshalJSON(data []byte) error {
 	type plain V2Ray
 	decoded := struct {
 		*plain
-		Port json.RawMessage `json:"port"`
-		Aid  json.RawMessage `json:"aid"`
-		V    json.RawMessage `json:"v"`
+		Port          json.RawMessage `json:"port"`
+		Aid           json.RawMessage `json:"aid"`
+		V             json.RawMessage `json:"v"`
+		AllowInsecure json.RawMessage `json:"allowInsecure"`
 	}{
 		plain: (*plain)(s),
 	}
@@ -83,7 +83,46 @@ func (s *V2Ray) UnmarshalJSON(data []byte) error {
 		}
 		*field.dst = value
 	}
+	allowInsecure, err := fuzzyBool(decoded.AllowInsecure)
+	if err != nil {
+		return fmt.Errorf("V2Ray.allowInsecure: %w", err)
+	}
+	s.AllowInsecure = allowInsecure
 	return nil
+}
+
+func fuzzyBool(raw json.RawMessage) (bool, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return false, nil
+	}
+	switch raw[0] {
+	case 't', 'f':
+		var value bool
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return false, err
+		}
+		return value, nil
+	case '"':
+		var str string
+		if err := json.Unmarshal(raw, &str); err != nil {
+			return false, err
+		}
+		switch strings.ToLower(strings.TrimSpace(str)) {
+		case "", "0", "false", "f", "no", "off":
+			return false, nil
+		case "1", "true", "t", "yes", "on":
+			return true, nil
+		default:
+			return false, fmt.Errorf("invalid boolean string %q", str)
+		}
+	default:
+		n, err := strconv.ParseFloat(string(raw), 64)
+		if err != nil {
+			return false, fmt.Errorf("expects a boolean, number, or boolean string: %w", err)
+		}
+		return n != 0, nil
+	}
 }
 
 func stringOrUint(raw json.RawMessage) (string, error) {
@@ -401,10 +440,8 @@ func ParseVmessURL(vmess string) (data *V2Ray, err error) {
 		obfsParam := q.Get("obfsParam")
 		path := q.Get("path")
 		if obfs == "kcp" || obfs == "mkcp" {
-			m := make(map[string]string)
-			//cater to v2rayN definition
-			_ = jsoniter.Unmarshal([]byte(obfsParam), &m)
-			path = m["seed"]
+			// cater to v2rayN definition
+			path = parseVmessObfsParam(obfsParam).seed
 			obfsParam = ""
 		}
 		aid := q.Get("alterId")
@@ -417,7 +454,7 @@ func ParseVmessURL(vmess string) (data *V2Ray, err error) {
 			Add:           subMatch[2],
 			Port:          subMatch[3],
 			Ps:            ps,
-			Host:          jsoniter.Get([]byte(obfsParam), "host").ToString(),
+			Host:          parseVmessObfsParam(obfsParam).host,
 			Path:          path,
 			Net:           obfs,
 			Aid:           aid,
@@ -429,7 +466,7 @@ func ParseVmessURL(vmess string) (data *V2Ray, err error) {
 			info.Net = "ws"
 		}
 	} else {
-		err = jsoniter.Unmarshal([]byte(raw), &info)
+		err = json.Unmarshal([]byte(raw), &info)
 		if err != nil {
 			return
 		}
@@ -488,9 +525,30 @@ func (s *V2Ray) ExportToURL() string {
 		return U.String()
 	case "vmess":
 		s.V = "2"
-		b, _ := jsoniter.Marshal(s)
+		b, _ := json.Marshal(s)
 		return "vmess://" + strings.TrimSuffix(base64.StdEncoding.EncodeToString(b), "=")
 	}
 	//log.Warn("unexpected protocol: %v", v.Protocol)
 	return ""
+}
+
+type vmessObfsParam struct {
+	host string
+	seed string
+}
+
+func parseVmessObfsParam(raw string) vmessObfsParam {
+	if raw == "" {
+		return vmessObfsParam{}
+	}
+	var decoded struct {
+		Host json.RawMessage `json:"host"`
+		Seed json.RawMessage `json:"seed"`
+	}
+	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+		return vmessObfsParam{}
+	}
+	host, _ := stringOrUint(decoded.Host)
+	seed, _ := stringOrUint(decoded.Seed)
+	return vmessObfsParam{host: host, seed: seed}
 }

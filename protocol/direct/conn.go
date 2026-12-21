@@ -18,6 +18,7 @@ var resolveUDPAddr = common.ResolveUDPAddrNetworkContext
 
 type directPacketConn struct {
 	directResolveState
+	directReadState
 	*net.UDPConn
 	FullCone           bool
 	resolveNetwork     string // ip4/ip6 for restricted sockets; empty means dual-stack
@@ -62,7 +63,7 @@ func (c *directPacketConn) stopPacketReceiver() {
 }
 
 func (c *directPacketConn) ReadFrom(p []byte) (int, netip.AddrPort, error) {
-	return c.ReadFromUDPAddrPort(p)
+	return c.readFromTruncationAware(p)
 }
 
 func (c *directPacketConn) WriteTo(b []byte, addr string) (int, error) {

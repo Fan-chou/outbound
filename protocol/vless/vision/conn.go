@@ -58,9 +58,13 @@ type Conn struct {
 	overlayConn netproxy.Conn // (vless.Conn)
 	userUUID    []byte
 
-	tlsConn  netproxy.Conn
-	input    *bytes.Reader
-	rawInput *bytes.Buffer
+	tlsConn netproxy.Conn
+	input   *bytes.Reader
+	// rawInput locates the outer TLS conn's rawInput field and is resolved at
+	// use time, so rawInputDrained (not a nil handle) records that the
+	// commandPaddingDirect handoff consumed it.
+	rawInput        visionTLSRawInput
+	rawInputDrained bool
 
 	needHandshake              bool
 	handshakeTimer             *time.Timer
@@ -182,15 +186,43 @@ func (vc *Conn) WriteTo(w io.Writer) (n int64, err error) {
 			}
 		}
 	}
-	// It is safe to get the TCPConn here, because directRead == true.
-	conn, _ := getUnderlayTCPConnUnixConn(vc.Conn)
-	// w is *sniffing.ConnSniffer.
-	// It is safe to get the TCPConn here, because we are downloading something and sniffing is over.
-	w_, _ := getUnderlayTCPConnUnixConn(w)
-	_n, err := conn.(io.WriterTo).WriteTo(w_.(io.Writer))
-	// log.Println("Read", n, _n)
-	n += _n
-	return n, err
+	// The splice needs a socket at both ends: the underlay, and w, which is
+	// *sniffing.ConnSniffer over the client socket (we are downloading
+	// something and sniffing is over). getUnderlayTCPConnUnixConn reports a
+	// wrapper it cannot see through by returning its argument untouched, and
+	// the assertions on that used to panic.
+	conn, ok := getUnderlayTCPConnUnixConn(vc.Conn)
+	w_, wOk := getUnderlayTCPConnUnixConn(w)
+	if ok && wOk {
+		wt, isWriterTo := conn.(io.WriterTo)
+		dst, isWriter := w_.(io.Writer)
+		if isWriterTo && isWriter {
+			_n, err := wt.WriteTo(dst)
+			// log.Println("Read", n, _n)
+			return n + _n, err
+		}
+	}
+	// No splice: reads are direct by now, so relay through a pooled buffer
+	// the way io.Copy does when neither end offers a fast path.
+	b := pool.Get(4096)
+	defer b.Put()
+	for {
+		_n, err := vc.Read(b)
+		if err == io.EOF {
+			return n, nil
+		}
+		if err != nil {
+			return n, err
+		}
+		_nw, err := w.Write(b[:_n])
+		n += int64(_nw)
+		if err != nil {
+			return n, err
+		}
+		if _nw < _n {
+			return n, io.ErrShortWrite
+		}
+	}
 }
 
 func (vc *Conn) read(b []byte) (int, error) {
@@ -272,22 +304,24 @@ func (vc *Conn) read(b []byte) (int, error) {
 					return len(b), nil
 				}
 			}
-			if vc.rawInput != nil {
-				// logrus.Infoln("commandPaddingDirect: 2")
-				if vc.rawInput.Len() > 0 {
-					_n, err := vc.rawInput.Read(b[n:])
+			if !vc.rawInputDrained {
+				// The outer TLS conn may already hold raw bytes that followed
+				// the direct frame; drain them from its current rawInput
+				// before reads go direct.
+				rawInput := vc.rawInput.get()
+				if rawInput != nil && rawInput.Len() > 0 {
+					_n, err := rawInput.Read(b[n:])
 					if err != nil {
 						return n + _n, err
 					}
 					n += _n
 				}
 				needReturn = true
-				// logrus.Infoln("commandPaddingDirect: 2?", vc.rawInput.Len())
-				if vc.rawInput.Len() == 0 {
-					vc.rawInput = nil
+				if rawInput == nil || rawInput.Len() == 0 {
+					vc.rawInputDrained = true
 				}
 			}
-			if vc.input == nil && vc.rawInput == nil {
+			if vc.input == nil && vc.rawInputDrained {
 				vc.toReadDirect = true
 				vc.reader.directRead = true
 				// logrus.Infoln("XTLS Vision direct read start")

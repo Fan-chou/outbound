@@ -16,12 +16,36 @@ import (
 
 type visionTLSReadBuffers struct {
 	input    *bytes.Reader
-	rawInput *bytes.Buffer
+	rawInput visionTLSRawInput
+}
+
+// visionTLSRawInput locates a TLS connection's rawInput field.
+// Go 1.28 crypto/tls and pooled uTLS forks store rawInput as *bytes.Buffer
+// and re-point it per record read, so resolve it at use time instead of
+// caching a single buffer pointer at NewConn.
+type visionTLSRawInput struct {
+	addr      unsafe.Pointer
+	byPointer bool
+}
+
+func (r visionTLSRawInput) get() *bytes.Buffer {
+	if r.addr == nil {
+		return nil
+	}
+	if !r.byPointer {
+		return (*bytes.Buffer)(r.addr)
+	}
+	// Load the stored pointer as an unsafe.Pointer so the GC still sees it.
+	return (*bytes.Buffer)(*(*unsafe.Pointer)(r.addr))
 }
 
 type visionTLSBufferOffsets struct {
 	input    uintptr
 	rawInput uintptr
+	// rawInputByPointer is set when rawInput is a *bytes.Buffer: Go 1.28
+	// crypto/tls and the olicesx/utls fork pool that buffer instead of keeping
+	// a value in the connection, and it is nil while no input is buffered.
+	rawInputByPointer bool
 }
 
 var visionTLSBufferOffsetCache sync.Map
@@ -71,13 +95,19 @@ func visionTLSBufferOffsetsFor(t reflect.Type) (visionTLSBufferOffsets, error) {
 	if !ok {
 		return visionTLSBufferOffsets{}, fmt.Errorf("XTLS cannot locate %s.rawInput field", t)
 	}
-	if rawInputField.Type != reflect.TypeOf(bytes.Buffer{}) {
+	byPointer := false
+	switch rawInputField.Type {
+	case reflect.TypeOf(bytes.Buffer{}):
+	case reflect.TypeOf((*bytes.Buffer)(nil)):
+		byPointer = true
+	default:
 		return visionTLSBufferOffsets{}, fmt.Errorf("XTLS unexpected %s.rawInput type: %v", t, rawInputField.Type)
 	}
 
 	offsets := visionTLSBufferOffsets{
-		input:    inputField.Offset,
-		rawInput: rawInputField.Offset,
+		input:             inputField.Offset,
+		rawInput:          rawInputField.Offset,
+		rawInputByPointer: byPointer,
 	}
 	visionTLSBufferOffsetCache.Store(t, offsets)
 	return offsets, nil
@@ -89,7 +119,10 @@ func visionTLSReadBuffersFor(t reflect.Type, p unsafe.Pointer) (visionTLSReadBuf
 		return visionTLSReadBuffers{}, err
 	}
 	return visionTLSReadBuffers{
-		input:    (*bytes.Reader)(unsafe.Add(p, offsets.input)),
-		rawInput: (*bytes.Buffer)(unsafe.Add(p, offsets.rawInput)),
+		input: (*bytes.Reader)(unsafe.Add(p, offsets.input)),
+		rawInput: visionTLSRawInput{
+			addr:      unsafe.Add(p, offsets.rawInput),
+			byPointer: offsets.rawInputByPointer,
+		},
 	}, nil
 }

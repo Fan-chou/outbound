@@ -3,6 +3,7 @@
 package direct
 
 import (
+	"encoding/binary"
 	"fmt"
 	"net/netip"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/daeuniverse/outbound/netproxy"
 	"github.com/daeuniverse/outbound/pool"
@@ -341,7 +343,7 @@ func (entry *directPacketReceiverEntry) receive() ([]byte, int, unix.Sockaddr, e
 }
 
 func (entry *directPacketReceiverEntry) receiveProtected(fd uintptr) {
-	size, _, err := unix.Recvfrom(int(fd), entry.receivePeek[:], unix.MSG_DONTWAIT|unix.MSG_PEEK|unix.MSG_TRUNC)
+	size, err := directPacketReceiverPeekLen(int(fd), &entry.receivePeek)
 	if err != nil {
 		entry.receiveErr = err
 		return
@@ -353,5 +355,47 @@ func (entry *directPacketReceiverEntry) receiveProtected(fd uintptr) {
 		size = directPacketReceiverBufferSize
 	}
 	entry.receiveBuffer = pool.GetFullCap(size)
-	entry.receiveN, entry.receiveFrom, entry.receiveErr = unix.Recvfrom(int(fd), entry.receiveBuffer, unix.MSG_DONTWAIT)
+	var name unix.RawSockaddrAny
+	var nameLen uint32
+	n, err := directPacketReceiverRecvfrom(int(fd), entry.receiveBuffer, &name, &nameLen)
+	entry.receiveN = n
+	entry.receiveErr = err
+	if err == nil {
+		entry.receiveFrom = directPacketReceiverSockaddr(&name)
+	}
+}
+
+func directPacketReceiverPeekLen(fd int, scratch *[1]byte) (int, error) {
+	n, _, errno := unix.Syscall6(unix.SYS_RECVFROM, uintptr(fd), uintptr(unsafe.Pointer(&scratch[0])), 1,
+		unix.MSG_DONTWAIT|unix.MSG_PEEK|unix.MSG_TRUNC, 0, 0)
+	if errno != 0 {
+		return 0, errno
+	}
+	return int(n), nil
+}
+
+func directPacketReceiverRecvfrom(fd int, buf []byte, name *unix.RawSockaddrAny, nameLen *uint32) (int, error) {
+	*nameLen = unix.SizeofSockaddrAny
+	name.Addr.Family = unix.AF_UNSPEC
+	n, _, errno := unix.Syscall6(unix.SYS_RECVFROM, uintptr(fd), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)),
+		unix.MSG_DONTWAIT, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(nameLen)))
+	if errno != 0 {
+		return 0, errno
+	}
+	return int(n), nil
+}
+
+func directPacketReceiverSockaddr(name *unix.RawSockaddrAny) unix.Sockaddr {
+	switch name.Addr.Family {
+	case unix.AF_INET:
+		addr := (*unix.RawSockaddrInet4)(unsafe.Pointer(name))
+		b := (*[2]byte)(unsafe.Pointer(&addr.Port))
+		return &unix.SockaddrInet4{Port: int(binary.BigEndian.Uint16(b[:])), Addr: addr.Addr}
+	case unix.AF_INET6:
+		addr := (*unix.RawSockaddrInet6)(unsafe.Pointer(name))
+		b := (*[2]byte)(unsafe.Pointer(&addr.Port))
+		return &unix.SockaddrInet6{Port: int(binary.BigEndian.Uint16(b[:])), Addr: addr.Addr, ZoneId: addr.Scope_id}
+	default:
+		return nil
+	}
 }

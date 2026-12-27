@@ -2,6 +2,7 @@ package direct
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -231,6 +232,42 @@ func (d *directDialer) dialUdp(ctx context.Context, addr string, mark int, ipVer
 		}()
 	}
 	resolver := d.createResolver(mark, fallback)
+	localUDP := d.udpLocalAddr
+	hint, hasHint := LocalDialHintFromContext(ctx)
+	if hasHint && hint.LocalAddrPort.IsValid() && !d.Option.FullCone {
+		ap := hint.LocalAddrPort
+		ip := net.IP(ap.Addr().AsSlice())
+		if ap.Addr().IsUnspecified() && d.udpLocalAddr != nil && len(d.udpLocalAddr.IP) > 0 {
+			ip = d.udpLocalAddr.IP
+		}
+		localUDP = &net.UDPAddr{IP: ip, Port: int(ap.Port()), Zone: ap.Addr().Zone()}
+	}
+	if !d.Option.FullCone && hasHint && hint.IPv6FlowLabel != 0 && ipVersion != "4" {
+		conn, flErr := dialUDPWithFlowLabel(ctx, network, addr, localUDP, mark, hint.IPv6FlowLabel, resolver)
+		if flErr == nil {
+			var retResolver *net.Resolver
+			if mark == 0 {
+				retResolver = resolver
+			} else {
+				retResolver = &net.Resolver{
+					PreferGo: true,
+					Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+						dialer := net.Dialer{
+							Control: func(network, address string, c syscall.RawConn) error {
+								return netproxy.SoMarkControl(c, mark)
+							},
+							Resolver: resolver,
+						}
+						return dialer.DialContext(ctx, network, address)
+					},
+				}
+			}
+			return &directPacketConn{resolveNetwork: resolveNetwork, UDPConn: conn, FullCone: false, dialTgt: addr, resolver: retResolver, receiver: d.receiver}, nil
+		}
+		if !errors.Is(flErr, errFlowLabelUnsupported) {
+			return nil, flErr
+		}
+	}
 	if mark == 0 {
 		if d.Option.FullCone {
 			conn, err := net.ListenUDP(network, d.udpLocalAddr)
@@ -240,7 +277,7 @@ func (d *directDialer) dialUdp(ctx context.Context, addr string, mark int, ipVer
 			return &directPacketConn{resolveNetwork: resolveNetwork, UDPConn: conn, FullCone: true, dialTgt: addr, resolver: resolver, receiver: d.receiver}, nil
 		} else {
 			dialer := net.Dialer{
-				LocalAddr: udpLocalAddrOrNil(d.udpLocalAddr),
+				LocalAddr: udpLocalAddrOrNil(localUDP),
 				Resolver:  resolver,
 			}
 			conn, err := dialer.DialContext(ctx, network, addr)
@@ -273,7 +310,7 @@ func (d *directDialer) dialUdp(ctx context.Context, addr string, mark int, ipVer
 				Control: func(network, address string, c syscall.RawConn) error {
 					return netproxy.SoMarkControl(c, mark)
 				},
-				LocalAddr: udpLocalAddrOrNil(d.udpLocalAddr),
+				LocalAddr: udpLocalAddrOrNil(localUDP),
 				Resolver:  d.createResolver(mark, fallback),
 			}
 			c, err := dialer.DialContext(ctx, network, addr)
@@ -312,8 +349,32 @@ func (d *directDialer) dialTcp(ctx context.Context, addr string, mark int, ipVer
 	} else {
 		dialer = *d.tcpDialer
 	}
+	var localTCP *net.TCPAddr
+	if existing, ok := dialer.LocalAddr.(*net.TCPAddr); ok {
+		localTCP = existing
+	}
+	hint, hasHint := LocalDialHintFromContext(ctx)
+	if hasHint && hint.LocalAddrPort.IsValid() {
+		ap := hint.LocalAddrPort
+		ip := net.IP(ap.Addr().AsSlice())
+		if ap.Addr().IsUnspecified() && localTCP != nil && len(localTCP.IP) > 0 {
+			ip = localTCP.IP
+		}
+		localTCP = &net.TCPAddr{IP: ip, Port: int(ap.Port()), Zone: ap.Addr().Zone()}
+		dialer.LocalAddr = tcpLocalAddrOrNil(localTCP)
+	}
 	if err := netproxy.ValidateTCPMaxSeg(d.Option.TCPMaxSeg); err != nil {
 		return nil, err
+	}
+	dialer.Resolver = d.createResolver(mark, fallback)
+	if hasHint && hint.IPv6FlowLabel != 0 && !mptcp && ipVersion != "4" {
+		conn, flErr := dialTCPWithFlowLabel(ctx, network, addr, localTCP, mark, d.Option.TCPMaxSeg, hint.IPv6FlowLabel, dialer.Resolver)
+		if flErr == nil {
+			return conn, nil
+		}
+		if !errors.Is(flErr, errFlowLabelUnsupported) {
+			return nil, flErr
+		}
 	}
 	if d.Option.TCPMaxSeg != 0 {
 		dialer.Control = func(network, address string, c syscall.RawConn) error {
@@ -331,7 +392,6 @@ func (d *directDialer) dialTcp(ctx context.Context, addr string, mark int, ipVer
 	} else {
 		dialer.Control = nil
 	}
-	dialer.Resolver = d.createResolver(mark, fallback)
 	return dialer.DialContext(ctx, network, addr)
 }
 

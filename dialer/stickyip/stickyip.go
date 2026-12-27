@@ -462,6 +462,14 @@ func NewStickyIpDialer(dialer netproxy.Dialer, proxyAddr string, cache *ProxyIpC
 	}
 }
 
+// UnwrapDialer exposes the underlying dialer for capability and reset walks.
+func (d *StickyIpDialer) UnwrapDialer() netproxy.Dialer {
+	if d == nil {
+		return nil
+	}
+	return d.dialer
+}
+
 // IncrementCheckCycle advances the health check cycle.
 func (d *StickyIpDialer) IncrementCheckCycle() {
 	oldCycle := d.checkCycle.Load()

@@ -3,6 +3,7 @@ package vision
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 
 	"github.com/daeuniverse/outbound/pool"
 
@@ -24,7 +25,11 @@ const (
 // ([userUUID][command][contentLen(2B)][paddingLen(2B)][p][random padding])
 // in a single pooled buffer so writePadding can emit the entire frame in one
 // Write call (and therefore one outer TLS record).
+// Callers must ensure len(p) <= math.MaxUint16.
 func ApplyPaddingFromPool(p []byte, command byte, userUUID []byte, longPadding bool) (frame pool.PB) {
+	if len(p) > math.MaxUint16 {
+		panic("vision: content length exceeds uint16 maximum")
+	}
 	contentLen := int32(len(p))
 	var paddingLen int32
 	if contentLen < 900 && longPadding {

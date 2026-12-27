@@ -65,7 +65,8 @@ type udpConn struct {
 	writeLocked          atomic.Bool
 	transportObservation func() (uint64, string)
 	pendingDatagrams     func() int // immutable after session creation
-	maxDatagramLen       func() int // immutable after session creation
+	maxDatagramLen       func() int  // immutable after session creation
+	pathMTUDiscovered    func() bool // immutable after session creation
 	cachedMaxDataLen     atomic.Int64
 	cachedMaxDataLenAt   atomic.Int64
 	writeMu              sync.Mutex
@@ -116,6 +117,9 @@ func (u *udpConn) currentMaxDatagramLen() int {
 // fits inside a single Hysteria2 QUIC datagram without fragmentation.
 func (u *udpConn) MaxUnfragmentedPayload(addr string) int {
 	if u == nil || u.closed.Load() {
+		return 0
+	}
+	if u.pathMTUDiscovered != nil && !u.pathMTUDiscovered() {
 		return 0
 	}
 	maxDataLen := u.currentMaxDatagramLen()
@@ -662,6 +666,9 @@ func (m *udpSessionManager) openUDP(addr string, replyAddr netip.AddrPort) (netp
 	}
 	if sizer, ok := m.io.(interface{ MaxDatagramPayloadSize() int }); ok {
 		conn.maxDatagramLen = sizer.MaxDatagramPayloadSize
+	}
+	if probe, ok := m.io.(interface{ PathMTUDiscovered() bool }); ok {
+		conn.pathMTUDiscovered = probe.PathMTUDiscovered
 	}
 	conn.CloseFunc = func() {
 		m.close(conn)

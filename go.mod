@@ -57,4 +57,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/olicesx/quic-go => github.com/Fan-chou/quic-go v0.0.0-20261221094653-7921944c5bdf
+replace github.com/olicesx/quic-go => github.com/Fan-chou/quic-go v0.0.0-20261227061036-f556cbc53335

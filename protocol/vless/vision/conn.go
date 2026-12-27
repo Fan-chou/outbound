@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"reflect"
 	"sync"
@@ -396,12 +397,25 @@ func (vc *Conn) flushHandshakeIfNeeded() error {
 // 	return n, err
 // }
 
-// writePadding encodes one Vision frame ([UUID][command][contentLen][paddingLen][p][padding])
-// and writes it to w in a single Write call. Invariant: one Vision frame must
-// be emitted with one Write so the TLS transports below emit one TLS record per
-// frame instead of iout.MultiWrite splitting frames <= 4096 bytes into three
-// records.
+// writePadding encodes one or more Vision frames
+// ([UUID][command][contentLen][paddingLen][p][padding]) and writes each frame
+// to w in a single Write call. Invariant: one Vision frame must be emitted with
+// one Write so the TLS transports below emit one TLS record per frame instead
+// of iout.MultiWrite splitting frames <= 4096 bytes into three records.
+// Payloads exceeding math.MaxUint16 bytes are split so the 16-bit contentLen
+// wire field never truncates.
 func writePadding(w io.Writer, p []byte, command byte, userUUID []byte, longPadding bool) error {
+	for len(p) > math.MaxUint16 {
+		chunk := p[:math.MaxUint16]
+		frame := ApplyPaddingFromPool(chunk, commandPaddingContinue, userUUID, longPadding)
+		_, err := iout.WriteFull(w, frame)
+		frame.Put()
+		if err != nil {
+			return err
+		}
+		p = p[math.MaxUint16:]
+		userUUID = nil
+	}
 	frame := ApplyPaddingFromPool(p, command, userUUID, longPadding)
 	defer frame.Put()
 	_, err := iout.WriteFull(w, frame)

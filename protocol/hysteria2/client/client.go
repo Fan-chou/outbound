@@ -805,3 +805,10 @@ func (io *udpIOImpl) MaxDatagramPayloadSize() int {
 	}
 	return 0
 }
+
+func (io *udpIOImpl) PathMTUDiscovered() bool {
+	if conn, ok := io.Conn.(interface{ PathMTUDiscovered() bool }); ok {
+		return conn.PathMTUDiscovered()
+	}
+	return true
+}

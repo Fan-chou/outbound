@@ -1,5 +1,5 @@
-github.com/Fan-chou/quic-go v0.0.0-20261221094653-7921944c5bdf h1:R64VvhW1detrtCUew6vNfBb2Q8P9YM09EdVwUHaB2l4=
-github.com/Fan-chou/quic-go v0.0.0-20261221094653-7921944c5bdf/go.mod h1:SQhVTKPkAs94Gq2i/129OGfYy/X/j/6O7UHFc020PD8=
+github.com/Fan-chou/quic-go v0.0.0-20261227061036-f556cbc53335 h1:ZFMCu43UeJy+7asRsdDZCnaUOARcFZZRUAjodVBOn+U=
+github.com/Fan-chou/quic-go v0.0.0-20261227061036-f556cbc53335/go.mod h1:SQhVTKPkAs94Gq2i/129OGfYy/X/j/6O7UHFc020PD8=
 github.com/andybalholm/brotli v1.0.6 h1:Yf9fFpf49Zrxb9NlQaluyE92/+X7UVHlhMNJN2sxfOI=
 github.com/andybalholm/brotli v1.0.6/go.mod h1:fO7iG3H7G2nSZ7m0zPUDn85XEX2GTukHGRSepvi9Eig=
 github.com/awnumar/fastrand v0.0.0-20210315215012-30ee0990fa2d h1:NkqtWyrOjr0QK1FSCmXS6Whbwh100Qt74SaRn92PemU=

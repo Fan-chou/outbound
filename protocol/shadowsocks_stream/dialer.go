@@ -84,7 +84,12 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (netprox
 		if err != nil {
 			return nil, fmt.Errorf("dial to %v error: %w", d.addr, err)
 		}
-		return NewUdpConn(c.(netproxy.PacketConn), ciph, target, d.addr), nil
+		pc, ok := c.(netproxy.PacketConn)
+		if !ok {
+			_ = c.Close()
+			return nil, fmt.Errorf("shadowsocks_stream udp requires PacketConn underlay, got %T", c)
+		}
+		return NewUdpConn(pc, ciph, target, d.addr), nil
 	default:
 		return nil, fmt.Errorf("%w: %v", netproxy.UnsupportedTunnelTypeError, network)
 	}
